@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Snake Game</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      font-family: Arial, sans-serif;
+      color: #f4f7fb;
+      background: #101827;
+    }
+    .game {
+      width: min(100%, 520px);
+      text-align: center;
+    }
+    h1 { margin: 0 0 14px; letter-spacing: 2px; }
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      padding: 12px 16px;
+      background: #1c2a3d;
+      border-radius: 12px;
+      font-weight: bold;
+    }
+    #score { color: #7cf29a; font-size: 1.2rem; }
+    .board-wrap { position: relative; }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      background: #0b1220;
+      border: 3px solid #34465f;
+      border-radius: 12px;
+      box-shadow: 0 12px 35px #0006;
+    }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      gap: 12px;
+      padding: 20px;
+      border-radius: 12px;
+      background: #08111ddd;
+    }
+    .overlay.hidden { display: none; }
+    .overlay h2 { margin: 0; font-size: 2rem; }
+    .overlay p { margin: 0; color: #c4d0df; }
+    button {
+      border: 0;
+      border-radius: 9px;
+      padding: 12px 20px;
+      color: #102018;
+      background: #7cf29a;
+      font-size: 1rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover { background: #a0ffb5; }
+    .help { margin: 14px 0 0; color: #b7c4d5; font-size: .92rem; line-height: 1.5; }
+    .mobile-controls {
+      display: grid;
+      grid-template-columns: repeat(3, 54px);
+      justify-content: center;
+      gap: 7px;
+      margin-top: 16px;
+    }
+    .mobile-controls button { padding: 10px; font-size: 1.15rem; }
+    .mobile-controls .empty { visibility: hidden; }
+    @media (min-width: 700px) {
+      .mobile-controls { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="game">
+    <h1>🐍 SNAKE</h1>
+    <div class="top-bar">
+      <span>Score: <span id="score">0</span></span>
+      <span>Use the arrow keys</span>
+    </div>
+
+    <div class="board-wrap">
+      <canvas id="gameCanvas" width="480" height="480" aria-label="Snake game board"></canvas>
+      <section class="overlay" id="overlay">
+        <h2 id="overlayTitle">Ready?</h2>
+        <p id="overlayMessage">Eat the food. Avoid the walls and your tail.</p>
+        <button id="startButton">Start Game</button>
+      </section>
+    </div>
+
+    <div class="mobile-controls" aria-label="Touch controls">
+      <span class="empty"></span><button data-direction="up" aria-label="Up">↑</button><span class="empty"></span>
+      <button data-direction="left" aria-label="Left">←</button>
+      <button data-direction="down" aria-label="Down">↓</button>
+      <button data-direction="right" aria-label="Right">→</button>
+    </div>
+    <p class="help">Arrow keys to move · Eat the red food to grow · Press Space to pause</p>
+  </main>
+
+  <script>
+    // 1. Get the HTML elements and prepare the canvas.
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const scoreElement = document.getElementById("score");
+    const overlay = document.getElementById("overlay");
+    const overlayTitle = document.getElementById("overlayTitle");
+    const overlayMessage = document.getElementById("overlayMessage");
+    const startButton = document.getElementById("startButton");
+
+    // The board is divided into equal square cells.
+    const CELL_SIZE = 24;
+    const CELL_COUNT = canvas.width / CELL_SIZE;
+    const STEP_MS = 115;
+
+    let snake, food, direction, nextDirection, score;
+    let gameState = "ready"; // ready, running, paused, or over
+    let lastTime = 0;
+    let timeSinceMove = 0;
+
+    function resetGame() {
+      snake = [
+        { x: 10, y: 10 },
+        { x: 9, y: 10 },
+        { x: 8, y: 10 }
+      ];
+      direction = { x: 1, y: 0 };
+      nextDirection = { x: 1, y: 0 };
+      score = 0;
+      scoreElement.textContent = score;
+      placeFood();
+      timeSinceMove = 0;
+      draw();
+    }
+
+    function placeFood() {
+      // Keep choosing a cell until it is not occupied by the snake.
+      do {
+        food = {
+          x: Math.floor(Math.random() * CELL_COUNT),
+          y: Math.floor(Math.random() * CELL_COUNT)
+        };
+      } while (snake.some(segment => segment.x === food.x && segment.y === food.y));
+    }
+
+    function startGame() {
+      if (gameState === "ready" || gameState === "over") resetGame();
+      gameState = "running";
+      overlay.classList.add("hidden");
+      lastTime = 0;
+      requestAnimationFrame(gameLoop);
+    }
+
+    function endGame() {
+      gameState = "over";
+      overlayTitle.textContent = "Game Over!";
+      overlayMessage.textContent = `Your score: ${score}. Try again!`;
+      startButton.textContent = "Restart Game";
+      overlay.classList.remove("hidden");
+    }
+
+    function togglePause() {
+      if (gameState === "running") {
+        gameState = "paused";
+        overlayTitle.textContent = "Paused";
+        overlayMessage.textContent = "Take a break, then continue.";
+        startButton.textContent = "Resume";
+        overlay.classList.remove("hidden");
+      } else if (gameState === "paused") {
+        startGame();
+      }
+    }
+
+    function changeDirection(newDirection) {
+      // Prevent an immediate 180-degree turn into the snake's own body.
+      if (newDirection.x + direction.x === 0 &&
+          newDirection.y + direction.y === 0) return;
+      nextDirection = newDirection;
+    }
+
+    document.addEventListener("keydown", event => {
+      const keys = {
+        ArrowUp: { x: 0, y: -1 },
+        ArrowDown: { x: 0, y: 1 },
+        ArrowLeft: { x: -1, y: 0 },
+        ArrowRight: { x: 1, y: 0 }
+      };
+
+      if (keys[event.key]) {
+        event.preventDefault();
+        if (gameState === "ready") startGame();
+        if (gameState === "running") changeDirection(keys[event.key]);
+      } else if (event.code === "Space") {
+        event.preventDefault();
+        togglePause();
+      }
+    });
+
+    document.querySelectorAll("[data-direction]").forEach(button => {
+      button.addEventListener("click", () => {
+        const directions = {
+          up: { x: 0, y: -1 },
+          down: { x: 0, y: 1 },
+          left: { x: -1, y: 0 },
+          right: { x: 1, y: 0 }
+        };
+        if (gameState === "ready") startGame();
+        if (gameState === "running") changeDirection(directions[button.dataset.direction]);
+      });
+    });
+
+    startButton.addEventListener("click", startGame);
+
+    function update() {
+      direction = nextDirection;
+      const head = {
+        x: snake[0].x + direction.x,
+        y: snake[0].y + direction.y
+      };
+
+      // Wall collision.
+      if (head.x < 0 || head.x >= CELL_COUNT ||
+          head.y < 0 || head.y >= CELL_COUNT) {
+        endGame();
+        return;
+      }
+
+      const eating = head.x === food.x && head.y === food.y;
+
+      // If not eating, the tail moves away on this step, so it is excluded
+      // from collision checking. This allows the snake to move into that cell.
+      const bodyToCheck = eating ? snake : snake.slice(0, -1);
+      if (bodyToCheck.some(segment => segment.x === head.x && segment.y === head.y)) {
+        endGame();
+        return;
+      }
+
+      snake.unshift(head);
+
+      if (eating) {
+        score += 10;
+        scoreElement.textContent = score;
+        placeFood();
+      } else {
+        snake.pop();
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Subtle grid makes movement easier to follow.
+      ctx.strokeStyle = "#18263a";
+      ctx.lineWidth = 1;
+      for (let line = 0; line <= CELL_COUNT; line++) {
+        const position = line * CELL_SIZE;
+        ctx.beginPath();
+        ctx.moveTo(position, 0);
+        ctx.lineTo(position, canvas.height);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, position);
+        ctx.lineTo(canvas.width, position);
+        ctx.stroke();
+      }
+
+      // Food.
+      ctx.fillStyle = "#ff5c68";
+      ctx.beginPath();
+      ctx.arc(
+        food.x * CELL_SIZE + CELL_SIZE / 2,
+        food.y * CELL_SIZE + CELL_SIZE / 2,
+        CELL_SIZE * 0.38, 0, Math.PI * 2
+      );
+      ctx.fill();
+
+      // Snake: head is brighter than the body.
+      snake.forEach((segment, index) => {
+        ctx.fillStyle = index === 0 ? "#a0ffb5" : "#39c96b";
+        ctx.beginPath();
+        ctx.roundRect(
+          segment.x * CELL_SIZE + 2,
+          segment.y * CELL_SIZE + 2,
+          CELL_SIZE - 4,
+          CELL_SIZE - 4,
+          6
+        );
+        ctx.fill();
+      });
+    }
+
+    // requestAnimationFrame keeps drawing smooth; the timer controls game speed.
+    function gameLoop(timestamp) {
+      if (gameState !== "running") return;
+      if (!lastTime) lastTime = timestamp;
+      const delta = timestamp - lastTime;
+      lastTime = timestamp;
+      timeSinceMove += delta;
+
+      while (timeSinceMove >= STEP_MS && gameState === "running") {
+        update();
+        timeSinceMove -= STEP_MS;
+      }
+
+      draw();
+      if (gameState === "running") requestAnimationFrame(gameLoop);
+    }
+
+    resetGame();
+  </script>
+</body>
+</html>
